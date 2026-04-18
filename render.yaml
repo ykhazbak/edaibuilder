@@ -2,7 +2,7 @@ services:
   - type: web
     name: edaibuilder
     runtime: node
-    plan: starter
+    plan: free
     region: oregon
     buildCommand: npm install && npm run build
     startCommand: npm start

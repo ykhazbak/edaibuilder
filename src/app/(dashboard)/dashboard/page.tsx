@@ -8,9 +8,18 @@ import { QuickStart } from "@/components/dashboard/quick-start";
 import { RecentActivity } from "@/components/dashboard/recent-activity";
 import type { Project, User } from "@/types/database";
 
+interface ActivityItem {
+  id: string;
+  type: "project_created" | "project_deployed" | "xp_earned";
+  title: string;
+  description: string;
+  timestamp: string;
+}
+
 export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -22,17 +31,88 @@ export default function DashboardPage() {
 
       if (!authUser) return;
 
-      const [userRes, projectsRes] = await Promise.all([
+      const [userRes, projectsRes, journalRes] = await Promise.all([
         supabase.from("users").select("*").eq("id", authUser.id).single(),
         supabase
           .from("projects")
           .select("*")
           .eq("user_id", authUser.id)
           .order("updated_at", { ascending: false }),
+        supabase
+          .from("founder_journal")
+          .select("*")
+          .eq("user_id", authUser.id)
+          .order("created_at", { ascending: false })
+          .limit(20),
       ]);
 
       if (userRes.data) setUser(userRes.data);
       if (projectsRes.data) setProjects(projectsRes.data);
+
+      // Build activity feed from projects + journal entries
+      const items: ActivityItem[] = [];
+
+      if (projectsRes.data) {
+        for (const p of projectsRes.data) {
+          items.push({
+            id: `project-${p.id}`,
+            type: "project_created",
+            title: p.title,
+            description: "Project created",
+            timestamp: p.created_at,
+          });
+          if (p.published_url) {
+            items.push({
+              id: `deploy-${p.id}`,
+              type: "project_deployed",
+              title: p.title,
+              description: "Site deployed",
+              timestamp: p.updated_at,
+            });
+          }
+        }
+      }
+
+      if (journalRes.data) {
+        // Group journal entries by activity_type + project_id + day to avoid spam
+        const grouped = new Map<string, { totalXp: number; count: number; latestTimestamp: string; activityType: string }>();
+        for (const j of journalRes.data) {
+          if (j.xp_awarded <= 0) continue;
+          const day = j.created_at.slice(0, 10); // YYYY-MM-DD
+          const key = `${j.activity_type}-${j.project_id}-${day}`;
+          const existing = grouped.get(key);
+          if (existing) {
+            existing.totalXp += j.xp_awarded;
+            existing.count += 1;
+            if (j.created_at > existing.latestTimestamp) {
+              existing.latestTimestamp = j.created_at;
+            }
+          } else {
+            grouped.set(key, {
+              totalXp: j.xp_awarded,
+              count: 1,
+              latestTimestamp: j.created_at,
+              activityType: j.activity_type,
+            });
+          }
+        }
+
+        for (const [key, g] of grouped) {
+          const label = g.activityType === "pivot_game" ? "Pivot Game" : "First 10 Users";
+          items.push({
+            id: `xp-${key}`,
+            type: "xp_earned",
+            title: `+${g.totalXp} XP`,
+            description: g.count > 1 ? `${label} (${g.count} rounds)` : label,
+            timestamp: g.latestTimestamp,
+          });
+        }
+      }
+
+      // Sort by timestamp desc and take top 15
+      items.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      setActivities(items.slice(0, 15));
+
       setLoading(false);
     }
 
@@ -83,7 +163,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Recent Activity */}
-      <RecentActivity activities={[]} />
+      <RecentActivity activities={activities} />
     </div>
   );
 }
