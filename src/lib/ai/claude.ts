@@ -9,8 +9,8 @@ export async function streamChat(
   messages: { role: "user" | "assistant"; content: string }[]
 ) {
   const stream = anthropic.messages.stream({
-    model: "claude-sonnet-4-6-20250514",
-    max_tokens: 1024,
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 4096,
     system: systemPrompt,
     messages,
   });
@@ -23,7 +23,7 @@ export async function streamGeneration(
   userMessage: string
 ) {
   const stream = anthropic.messages.stream({
-    model: "claude-sonnet-4-6-20250514",
+    model: "claude-sonnet-4-20250514",
     max_tokens: 16000,
     system: systemPrompt,
     messages: [{ role: "user", content: userMessage }],
@@ -37,7 +37,7 @@ export async function getCompletion(
   userMessage: string
 ) {
   const response = await anthropic.messages.create({
-    model: "claude-sonnet-4-6-20250514",
+    model: "claude-sonnet-4-20250514",
     max_tokens: 2048,
     system: systemPrompt,
     messages: [{ role: "user", content: userMessage }],

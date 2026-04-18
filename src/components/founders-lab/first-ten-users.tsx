@@ -5,14 +5,17 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Loader2, CheckCircle2, Send } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 interface FirstTenUsersProps {
+  projectId?: string;
   projectTitle: string;
   projectDescription: string;
   onXpEarned: (amount: number) => void;
 }
 
 export function FirstTenUsers({
+  projectId,
   projectTitle,
   projectDescription,
   onXpEarned,
@@ -26,6 +29,7 @@ export function FirstTenUsers({
     if (!ideas.trim()) return;
     setLoading(true);
 
+    let feedbackText = "Love the creativity! Getting your first users is all about personal outreach and making something people genuinely want. You're on the right track!";
     try {
       const res = await fetch("/api/founders-lab", {
         method: "POST",
@@ -38,13 +42,33 @@ export function FirstTenUsers({
         }),
       });
       const data = await res.json();
-      setFeedback(data.feedback || "Great brainstorming! You're thinking like a real founder. The best marketing is always creative and personal.");
+      feedbackText = data.feedback || "Great brainstorming! You're thinking like a real founder. The best marketing is always creative and personal.";
     } catch {
-      setFeedback("Love the creativity! Getting your first users is all about personal outreach and making something people genuinely want. You're on the right track!");
+      // Use default feedbackText
     } finally {
+      setFeedback(feedbackText);
       setLoading(false);
       setCompleted(true);
       onXpEarned(60);
+
+      // Persist to founder_journal
+      try {
+        const supabase = createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user && projectId) {
+          await supabase.from("founder_journal").insert({
+            user_id: user.id,
+            project_id: projectId,
+            activity_type: "first_10",
+            question: `How would you get your first 10 users for ${projectTitle}?`,
+            answer: ideas,
+            ai_feedback: feedbackText,
+            xp_awarded: 60,
+          });
+        }
+      } catch {
+        // Non-blocking
+      }
     }
   }
 

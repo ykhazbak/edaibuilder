@@ -1,15 +1,45 @@
 "use client";
 
 import { useBuildStore } from "@/stores/build-store";
-import { Monitor, Smartphone, Code2 } from "lucide-react";
+import { Monitor, Smartphone, Code2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { cn } from "@/lib/utils";
 
 export function LivePreview() {
-  const { generatedCode } = useBuildStore();
+  const { generatedCode, isBuilding, currentStep } = useBuildStore();
   const [viewMode, setViewMode] = useState<"desktop" | "mobile">("desktop");
   const [showCode, setShowCode] = useState(false);
+
+  // Debounce iframe updates during streaming to prevent blinking
+  const [displayCode, setDisplayCode] = useState(generatedCode);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!isBuilding) {
+      // When build finishes, update immediately
+      if (timerRef.current) clearTimeout(timerRef.current);
+      setDisplayCode(generatedCode);
+      return;
+    }
+    // During building, only update every 2 seconds
+    if (!timerRef.current) {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        setDisplayCode(useBuildStore.getState().generatedCode);
+      }, 2000);
+    }
+  }, [generatedCode, isBuilding]);
+
+  // Estimate progress based on code length (typical site is ~8000-15000 chars)
+  const codeLength = generatedCode.length;
+  const estimatedTotal = 12000;
+  const progress = isBuilding && currentStep === "coding"
+    ? Math.min(Math.round((codeLength / estimatedTotal) * 100), 95)
+    : currentStep === "testing" ? 97
+    : currentStep === "deploying" ? 99
+    : !isBuilding && codeLength > 0 ? 100
+    : 0;
 
   return (
     <div className="flex h-full flex-col bg-card border-l">
@@ -43,9 +73,31 @@ export function LivePreview() {
           </Button>
         </div>
         <span className="text-xs text-muted-foreground">
-          {generatedCode ? "Live Preview" : "Preview will appear here"}
+          {isBuilding ? `Building... ${progress}%` : generatedCode ? "Live Preview" : "Preview will appear here"}
         </span>
       </div>
+
+      {/* Progress bar */}
+      {isBuilding && (
+        <div className="px-3">
+          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] to-[#A855F7] transition-all duration-500 ease-out"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between mt-1.5 mb-1">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="h-3 w-3 animate-spin text-primary" />
+              {currentStep === "planning" && "Planning your site..."}
+              {currentStep === "coding" && `Writing code (${Math.round(codeLength / 1000)}k chars)...`}
+              {currentStep === "testing" && "Verifying everything works..."}
+              {currentStep === "deploying" && "Almost done..."}
+            </div>
+            <span className="text-xs font-medium text-primary">{progress}%</span>
+          </div>
+        </div>
+      )}
 
       {/* Preview area */}
       <div className="flex-1 overflow-auto bg-muted/30 p-4 flex items-start justify-center">
@@ -53,7 +105,7 @@ export function LivePreview() {
           <pre className="w-full max-h-full overflow-auto bg-card border rounded-lg p-4 text-xs font-mono text-foreground whitespace-pre-wrap">
             {generatedCode || "// Code will appear here as the AI writes it..."}
           </pre>
-        ) : generatedCode ? (
+        ) : displayCode ? (
           <div
             className={cn(
               "bg-white rounded-lg shadow-lg overflow-hidden transition-all duration-300",
@@ -62,7 +114,7 @@ export function LivePreview() {
             style={{ height: viewMode === "mobile" ? "667px" : "100%" }}
           >
             <iframe
-              srcDoc={generatedCode}
+              srcDoc={displayCode}
               className="w-full h-full"
               sandbox="allow-scripts"
               title="Live Preview"

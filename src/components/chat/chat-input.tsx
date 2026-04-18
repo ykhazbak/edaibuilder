@@ -55,9 +55,9 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-t bg-background p-4"
+      className="border-t bg-background p-5"
     >
-      <div className="flex items-end gap-2 rounded-xl border bg-card p-2 focus-within:ring-2 focus-within:ring-ring transition-shadow">
+      <div className="flex items-end gap-3 rounded-xl border bg-card p-3 focus-within:ring-2 focus-within:ring-ring transition-shadow">
         <textarea
           ref={textareaRef}
           value={value}
@@ -65,14 +65,14 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
           onKeyDown={handleKeyDown}
           placeholder={placeholders[placeholderIndex]}
           disabled={disabled}
-          className="flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50 min-h-[36px] max-h-[150px]"
+          className="flex-1 resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground disabled:opacity-50 min-h-[42px] max-h-[150px]"
           rows={1}
         />
         <Button
           type="submit"
           size="icon"
           disabled={disabled || !value.trim()}
-          className="h-9 w-9 shrink-0 rounded-lg"
+          className="h-10 w-10 shrink-0 rounded-lg"
         >
           <Send className="h-4 w-4" />
         </Button>

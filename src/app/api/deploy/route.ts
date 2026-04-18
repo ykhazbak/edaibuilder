@@ -34,6 +34,7 @@ export async function POST(request: Request) {
       success: true,
       repoUrl: result.repoUrl,
       pagesUrl: result.pagesUrl,
+      repoFullName: result.repoFullName,
     });
   } catch (error) {
     console.error("Deploy API error:", error);

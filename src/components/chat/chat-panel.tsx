@@ -5,14 +5,16 @@ import { useChatStore } from "@/stores/chat-store";
 import { MessageBubble } from "@/components/chat/message-bubble";
 import { ChatInput } from "@/components/chat/chat-input";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
+import { createClient } from "@/lib/supabase/client";
 import { Sparkles } from "lucide-react";
 
 interface ChatPanelProps {
   projectId: string;
   onReadyToBuild?: () => void;
+  onEditRequest?: (changeRequest: string) => void;
 }
 
-export function ChatPanel({ projectId, onReadyToBuild }: ChatPanelProps) {
+export function ChatPanel({ projectId, onReadyToBuild, onEditRequest }: ChatPanelProps) {
   const { messages, isLoading, addMessage, updateLastAssistantMessage, setLoading, setReadyToBuild, setProjectSpec } =
     useChatStore();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -24,7 +26,39 @@ export function ChatPanel({ projectId, onReadyToBuild }: ChatPanelProps) {
   }, [messages, isLoading]);
 
   async function handleSend(content: string) {
-    // Add user message
+    // Check if we already have a built site — if so, this is an edit request
+    const existingCode = (await import("@/stores/build-store")).useBuildStore.getState().generatedCode;
+    if (existingCode && onEditRequest) {
+      // Add user message to chat
+      addMessage({
+        id: crypto.randomUUID(),
+        role: "user" as const,
+        content,
+        timestamp: new Date(),
+      });
+
+      // Add assistant acknowledgment
+      addMessage({
+        id: crypto.randomUUID(),
+        role: "assistant" as const,
+        content: "Got it! Updating your site now...",
+        timestamp: new Date(),
+      });
+
+      // Persist conversation
+      try {
+        const supabase = createClient();
+        const allMessages = useChatStore.getState().messages
+          .filter((m) => m.content)
+          .map((m) => ({ role: m.role, content: m.content, timestamp: m.timestamp }));
+        await supabase.from("conversations").update({ messages: allMessages }).eq("project_id", projectId);
+      } catch { /* Non-blocking */ }
+
+      onEditRequest(content);
+      return;
+    }
+
+    // First build flow — add user message
     const userMessage = {
       id: crypto.randomUUID(),
       role: "user" as const,
@@ -44,7 +78,8 @@ export function ChatPanel({ projectId, onReadyToBuild }: ChatPanelProps) {
     addMessage(assistantMessage);
 
     try {
-      // Build messages for API
+      // Build messages for API — only include messages with content
+      // (excludes the empty assistant placeholder we just added)
       const apiMessages = useChatStore
         .getState()
         .messages.filter((m) => m.content)
@@ -52,9 +87,6 @@ export function ChatPanel({ projectId, onReadyToBuild }: ChatPanelProps) {
           role: m.role,
           content: m.content,
         }));
-
-      // Remove the empty assistant message from API messages
-      apiMessages.pop();
 
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -95,20 +127,54 @@ export function ChatPanel({ projectId, onReadyToBuild }: ChatPanelProps) {
       }
 
       // Check if AI is ready to build
+      console.log("Full response contains READY_TO_BUILD:", fullContent.includes("[READY_TO_BUILD]"));
       if (fullContent.includes("[READY_TO_BUILD]")) {
         setReadyToBuild(true);
 
         // Extract project spec from JSON block
         const jsonMatch = fullContent.match(/```json\s*([\s\S]*?)\s*```/);
+        console.log("JSON match found:", !!jsonMatch);
         if (jsonMatch) {
           try {
             const spec = JSON.parse(jsonMatch[1]);
+            console.log("Parsed spec:", spec);
             setProjectSpec(spec);
             onReadyToBuild?.();
-          } catch {
-            // JSON parse error
+          } catch (e) {
+            console.error("JSON parse error:", e);
+          }
+        } else {
+          // Try to extract JSON without code fences
+          const rawJsonMatch = fullContent.match(/\{[\s\S]*"title"[\s\S]*"features"[\s\S]*\}/);
+          if (rawJsonMatch) {
+            try {
+              const spec = JSON.parse(rawJsonMatch[0]);
+              console.log("Parsed raw spec:", spec);
+              setProjectSpec(spec);
+              onReadyToBuild?.();
+            } catch (e) {
+              console.error("Raw JSON parse error:", e);
+            }
           }
         }
+      }
+
+      // Persist conversation to DB
+      try {
+        const supabase = createClient();
+        const allMessages = useChatStore.getState().messages
+          .filter((m) => m.content)
+          .map((m) => ({
+            role: m.role,
+            content: m.content,
+            timestamp: m.timestamp,
+          }));
+        await supabase
+          .from("conversations")
+          .update({ messages: allMessages })
+          .eq("project_id", projectId);
+      } catch {
+        // Non-blocking
       }
     } catch (error) {
       updateLastAssistantMessage(

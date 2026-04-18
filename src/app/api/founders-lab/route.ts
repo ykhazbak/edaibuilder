@@ -7,17 +7,17 @@ import {
 
 export async function POST(request: Request) {
   try {
-    const { activity, projectTitle, projectDescription, userInput, choice } =
+    const { activity, projectTitle, projectDescription, userInput, choice, previousScenarios, round } =
       await request.json();
 
     let result: string;
 
     switch (activity) {
       case "pivot_game_scenario": {
-        result = await getCompletion(
-          PIVOT_GAME_PROMPT,
-          `The student's project: "${projectTitle}" — ${projectDescription}`
-        );
+        const userMessage = previousScenarios
+          ? `The student's project: "${projectTitle}" — ${projectDescription}\n\nThis is round ${round}. DO NOT repeat these previous scenarios: ${previousScenarios}\nPick a DIFFERENT theme/category this time.`
+          : `The student's project: "${projectTitle}" — ${projectDescription}`;
+        result = await getCompletion(PIVOT_GAME_PROMPT, userMessage);
         // Parse JSON from response
         try {
           const parsed = JSON.parse(result);

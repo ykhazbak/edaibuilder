@@ -3,6 +3,7 @@ const GITHUB_API = "https://api.github.com";
 interface DeployResult {
   repoUrl: string;
   pagesUrl: string;
+  repoFullName: string;
 }
 
 export async function deployToGithubPages(
@@ -18,10 +19,10 @@ export async function deployToGithubPages(
     "Content-Type": "application/json",
   };
 
-  // Step 1: Create or get repo
+  // Step 1: Create or get repo (try user endpoint first, then org)
   let repoFullName: string;
   try {
-    const createRes = await fetch(`${GITHUB_API}/orgs/${githubOrg}/repos`, {
+    const userRes = await fetch(`${GITHUB_API}/user/repos`, {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -32,12 +33,15 @@ export async function deployToGithubPages(
       }),
     });
 
-    if (createRes.status === 422) {
+    if (userRes.status === 422) {
       // Repo already exists
       repoFullName = `${githubOrg}/${repoName}`;
-    } else if (!createRes.ok) {
-      // Try as user repo instead of org
-      const userRes = await fetch(`${GITHUB_API}/user/repos`, {
+    } else if (userRes.ok) {
+      const data = await userRes.json();
+      repoFullName = data.full_name;
+    } else {
+      // Fallback: try as org repo
+      const orgRes = await fetch(`${GITHUB_API}/orgs/${githubOrg}/repos`, {
         method: "POST",
         headers,
         body: JSON.stringify({
@@ -48,19 +52,16 @@ export async function deployToGithubPages(
         }),
       });
 
-      if (userRes.status === 422) {
-        const userInfo = await fetch(`${GITHUB_API}/user`, { headers });
-        const userData = await userInfo.json();
-        repoFullName = `${userData.login}/${repoName}`;
-      } else if (userRes.ok) {
-        const data = await userRes.json();
+      if (orgRes.status === 422) {
+        repoFullName = `${githubOrg}/${repoName}`;
+      } else if (orgRes.ok) {
+        const data = await orgRes.json();
         repoFullName = data.full_name;
       } else {
-        throw new Error("Failed to create repository");
+        const errBody = await orgRes.text();
+        console.error("GitHub repo creation failed:", orgRes.status, errBody);
+        throw new Error(`Failed to create repository: ${orgRes.status} ${errBody}`);
       }
-    } else {
-      const data = await createRes.json();
-      repoFullName = data.full_name;
     }
   } catch (error) {
     throw new Error(`Repository creation failed: ${error}`);
@@ -102,25 +103,29 @@ export async function deployToGithubPages(
   }
 
   // Step 4: Enable GitHub Pages
-  try {
-    await fetch(`${GITHUB_API}/repos/${repoFullName}/pages`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        build_type: "legacy",
-        source: {
-          branch: "main",
-          path: "/",
-        },
-      }),
-    });
-  } catch {
-    // Pages might already be enabled
+  const pagesRes = await fetch(`${GITHUB_API}/repos/${repoFullName}/pages`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      build_type: "legacy",
+      source: {
+        branch: "main",
+        path: "/",
+      },
+    }),
+  });
+
+  if (!pagesRes.ok && pagesRes.status !== 409) {
+    // 409 = Pages already enabled, that's fine
+    const errBody = await pagesRes.text();
+    console.error("GitHub Pages enablement failed:", pagesRes.status, errBody);
+    // Don't throw — the code is deployed, Pages just needs manual enablement
   }
 
   const [owner] = repoFullName.split("/");
   return {
     repoUrl: `https://github.com/${repoFullName}`,
     pagesUrl: `https://${owner}.github.io/${repoName}`,
+    repoFullName,
   };
 }

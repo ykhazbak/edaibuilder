@@ -1,23 +1,33 @@
 import { streamGeneration } from "@/lib/ai/claude";
-import { GENERATOR_PROMPT, buildGeneratorMessages } from "@/lib/ai/prompts";
+import { GENERATOR_PROMPT, REMIX_PROMPT, buildGeneratorMessages } from "@/lib/ai/prompts";
 
 export async function POST(request: Request) {
   try {
-    const { projectSpec, conversationHistory } = await request.json();
+    const { projectSpec, conversationHistory, existingHtml, changeRequest } = await request.json();
 
-    if (!projectSpec) {
-      return Response.json(
-        { error: "Project spec is required" },
-        { status: 400 }
+    let systemPrompt: string;
+    let userMessage: string;
+
+    if (existingHtml && changeRequest) {
+      // REMIX mode: modify existing site based on feedback
+      systemPrompt = REMIX_PROMPT;
+      userMessage = `Here is the current website HTML:\n\n${existingHtml}\n\nThe student wants this change:\n"${changeRequest}"\n\nApply ONLY the requested change. Keep everything else exactly the same. Output the COMPLETE modified HTML file.`;
+    } else {
+      // FIRST BUILD: generate from scratch
+      if (!projectSpec) {
+        return Response.json(
+          { error: "Project spec is required" },
+          { status: 400 }
+        );
+      }
+      systemPrompt = GENERATOR_PROMPT;
+      userMessage = buildGeneratorMessages(
+        projectSpec,
+        conversationHistory || []
       );
     }
 
-    const userMessage = buildGeneratorMessages(
-      projectSpec,
-      conversationHistory || []
-    );
-
-    const stream = await streamGeneration(GENERATOR_PROMPT, userMessage);
+    const stream = await streamGeneration(systemPrompt, userMessage);
 
     const encoder = new TextEncoder();
     const readable = new ReadableStream({

@@ -8,6 +8,7 @@ import { PipelineView } from "@/components/visualizer/pipeline-view";
 import { LabContainer } from "@/components/founders-lab/lab-container";
 import { useBuildStore } from "@/stores/build-store";
 import { useChatStore } from "@/stores/chat-store";
+import { createClient } from "@/lib/supabase/client";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { MessageSquare, Monitor, Gamepad2 } from "lucide-react";
 
@@ -17,18 +18,21 @@ interface BuildWorkspaceProps {
 }
 
 export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps) {
-  const { isBuilding, setBuilding, setCurrentStep, appendCode, setGeneratedCode } =
+  const { isBuilding, setBuilding, setCurrentStep, appendCode, setGeneratedCode, setDeployStatus } =
     useBuildStore();
-  const { projectSpec, messages } = useChatStore();
   const [showFoundersLab, setShowFoundersLab] = useState(false);
 
   const handleReadyToBuild = useCallback(async () => {
-    if (!projectSpec) return;
+    // Read directly from store to get the latest value
+    const currentSpec = useChatStore.getState().projectSpec;
+    const currentMessages = useChatStore.getState().messages;
+    if (!currentSpec) return;
 
     setBuilding(true);
     setCurrentStep("planning");
     setShowFoundersLab(true);
     setGeneratedCode("");
+    setDeployStatus("idle");
 
     // Brief pause to show planning step
     await new Promise((r) => setTimeout(r, 1000));
@@ -39,8 +43,8 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectSpec,
-          conversationHistory: messages
+          projectSpec: currentSpec,
+          conversationHistory: currentMessages
             .filter((m) => m.content)
             .map((m) => ({ role: m.role, content: m.content })),
         }),
@@ -81,12 +85,100 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
       setCurrentStep("deploying");
       await new Promise((r) => setTimeout(r, 500));
       setCurrentStep(null);
+
+      // Persist generated HTML and update project title in DB
+      try {
+        const supabase = createClient();
+        const finalCode = useBuildStore.getState().generatedCode;
+        await supabase
+          .from("projects")
+          .update({
+            generated_html: finalCode,
+            title: currentSpec.title || projectTitle,
+            description: currentSpec.description || "",
+            status: "building",
+          })
+          .eq("id", projectId);
+      } catch {
+        // Non-blocking
+      }
     } catch (error) {
       console.error("Build error:", error);
     } finally {
       setBuilding(false);
     }
-  }, [projectSpec, messages, setBuilding, setCurrentStep, appendCode, setGeneratedCode]);
+  }, [projectId, projectTitle, setBuilding, setCurrentStep, appendCode, setGeneratedCode, setDeployStatus]);
+
+  const handleEditRequest = useCallback(async (changeRequest: string) => {
+    const currentCode = useBuildStore.getState().generatedCode;
+    if (!currentCode) return;
+
+    setBuilding(true);
+    setCurrentStep("coding");
+    setShowFoundersLab(true);
+    // Don't clear the code — we keep the existing preview visible
+    setGeneratedCode("");
+    setDeployStatus("idle");
+
+    try {
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          existingHtml: currentCode,
+          changeRequest,
+        }),
+      });
+
+      if (!response.ok) throw new Error("Generation failed");
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("No reader");
+
+      const decoder = new TextDecoder();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value);
+        const lines = chunk.split("\n");
+
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            const data = line.slice(6);
+            if (data === "[DONE]") break;
+            try {
+              const parsed = JSON.parse(data);
+              if (parsed.text) {
+                appendCode(parsed.text);
+              }
+            } catch {
+              // Skip
+            }
+          }
+        }
+      }
+
+      setCurrentStep(null);
+
+      // Persist updated HTML to DB
+      try {
+        const supabase = createClient();
+        const finalCode = useBuildStore.getState().generatedCode;
+        await supabase
+          .from("projects")
+          .update({ generated_html: finalCode, status: "building" })
+          .eq("id", projectId);
+      } catch {
+        // Non-blocking
+      }
+    } catch (error) {
+      console.error("Edit build error:", error);
+    } finally {
+      setBuilding(false);
+    }
+  }, [projectId, setBuilding, setCurrentStep, appendCode, setGeneratedCode, setDeployStatus]);
 
   return (
     <div className="flex h-full flex-col">
@@ -95,8 +187,8 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
 
       {/* Desktop: split pane */}
       <div className="hidden md:flex flex-1 overflow-hidden">
-        <div className="w-[45%] min-w-[360px] border-r flex flex-col">
-          <ChatPanel projectId={projectId} onReadyToBuild={handleReadyToBuild} />
+        <div className="w-[35%] min-w-[320px] border-r flex flex-col">
+          <ChatPanel projectId={projectId} onReadyToBuild={handleReadyToBuild} onEditRequest={handleEditRequest} />
         </div>
         <div className="flex-1 flex flex-col relative">
           <LivePreview />
@@ -105,6 +197,17 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
             <DeployButton projectTitle={projectTitle} />
           </div>
         </div>
+        {/* Founder's Lab side panel */}
+        {showFoundersLab && (
+          <div className="w-[30%] min-w-[280px] border-l flex flex-col overflow-y-auto">
+            <LabContainer
+              projectId={projectId}
+              projectTitle={projectTitle}
+              projectDescription={useChatStore.getState().projectSpec?.description || ""}
+              onClose={() => setShowFoundersLab(false)}
+            />
+          </div>
+        )}
       </div>
 
       {/* Mobile: tabs */}
@@ -125,7 +228,7 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
             </TabsTrigger>
           </TabsList>
           <TabsContent value="chat" className="flex-1 overflow-hidden">
-            <ChatPanel projectId={projectId} onReadyToBuild={handleReadyToBuild} />
+            <ChatPanel projectId={projectId} onReadyToBuild={handleReadyToBuild} onEditRequest={handleEditRequest} />
           </TabsContent>
           <TabsContent value="preview" className="flex-1 overflow-hidden relative">
             <LivePreview />
@@ -134,23 +237,11 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
             </div>
           </TabsContent>
           <TabsContent value="lab" className="flex-1 overflow-hidden">
-            <LabContainer projectTitle={projectTitle} projectDescription="" />
+            <LabContainer projectId={projectId} projectTitle={projectTitle} projectDescription="" />
           </TabsContent>
         </Tabs>
       </div>
 
-      {/* Founder's Lab overlay (desktop) */}
-      {showFoundersLab && isBuilding && (
-        <div className="hidden md:block fixed bottom-0 left-64 right-0 z-20 animate-slide-up">
-          <div className="mx-4 mb-4 rounded-xl border bg-card shadow-2xl max-h-[40vh] overflow-hidden">
-            <LabContainer
-              projectTitle={projectTitle}
-              projectDescription={projectSpec?.description || ""}
-              onClose={() => setShowFoundersLab(false)}
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

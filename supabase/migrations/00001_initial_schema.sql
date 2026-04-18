@@ -1,14 +1,14 @@
 -- EdAIBuilder Platform Schema
 -- This migration creates all core platform tables
 
--- Enable UUID extension
-create extension if not exists "uuid-ossp";
+-- Enable pgcrypto extension for gen_random_uuid()
+create extension if not exists "pgcrypto";
 
 -- ============================================
 -- TEACHER CLASSES
 -- ============================================
 create table public.teacher_classes (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   teacher_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
   class_code text unique not null,
@@ -36,7 +36,7 @@ create table public.users (
 -- PROJECTS
 -- ============================================
 create table public.projects (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.users(id) on delete cascade,
   title text not null,
   description text not null default '',
@@ -56,7 +56,7 @@ create table public.projects (
 -- CONVERSATIONS
 -- ============================================
 create table public.conversations (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects(id) on delete cascade,
   user_id uuid not null references public.users(id) on delete cascade,
   messages jsonb not null default '[]'::jsonb,
@@ -70,7 +70,7 @@ create table public.conversations (
 -- FOUNDER'S JOURNAL
 -- ============================================
 create table public.founder_journal (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.users(id) on delete cascade,
   project_id uuid not null references public.projects(id) on delete cascade,
   activity_type text not null check (activity_type in (
@@ -88,7 +88,7 @@ create table public.founder_journal (
 -- PROJECT FILES
 -- ============================================
 create table public.project_files (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   project_id uuid not null references public.projects(id) on delete cascade,
   filename text not null,
   content text not null default '',

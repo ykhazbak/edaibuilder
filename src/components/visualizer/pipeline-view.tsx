@@ -59,8 +59,8 @@ export function PipelineView() {
     : -1;
 
   return (
-    <div className="border-b bg-card/50 px-4 py-3">
-      <div className="flex items-center justify-center gap-2 overflow-x-auto">
+    <div className="border-b bg-card/50 px-6 py-4">
+      <div className="flex items-center justify-center gap-3 overflow-x-auto">
         {nodes.map((node, index) => {
           let status: "waiting" | "active" | "complete" = "waiting";
           if (index < currentIndex) status = "complete";
@@ -77,7 +77,7 @@ export function PipelineView() {
               />
               {index < nodes.length - 1 && (
                 <div
-                  className={`h-0.5 w-6 rounded-full transition-colors duration-500 ${
+                  className={`h-0.5 w-8 rounded-full transition-colors duration-500 ${
                     index < currentIndex
                       ? "bg-green-500"
                       : "bg-border"
@@ -89,7 +89,7 @@ export function PipelineView() {
         })}
       </div>
       {currentStep && (
-        <p className="text-center text-xs text-muted-foreground mt-2 animate-pulse">
+        <p className="text-center text-sm text-muted-foreground mt-2.5 animate-pulse">
           {nodes.find((n) => n.id === currentStep)?.description}
         </p>
       )}

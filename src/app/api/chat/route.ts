@@ -35,9 +35,10 @@ export async function POST(request: Request) {
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
         } catch (error) {
+          console.error("Stream processing error:", error);
           controller.enqueue(
             encoder.encode(
-              `data: ${JSON.stringify({ error: "Stream error" })}\n\n`
+              `data: ${JSON.stringify({ error: String(error) })}\n\n`
             )
           );
           controller.close();

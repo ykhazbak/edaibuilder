@@ -27,7 +27,7 @@ export function NodeCard({
     >
       <div
         className={cn(
-          "relative flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-500",
+          "relative flex h-12 w-12 items-center justify-center rounded-xl transition-all duration-500",
           status === "active" && "animate-glow-pulse",
           status === "complete" && "scale-95"
         )}
@@ -55,7 +55,7 @@ export function NodeCard({
       </div>
       <span
         className={cn(
-          "text-[10px] font-medium transition-colors",
+          "text-xs font-medium transition-colors",
           status === "active"
             ? "text-foreground"
             : "text-muted-foreground"

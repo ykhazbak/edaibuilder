@@ -9,12 +9,14 @@ import { X, Gamepad2, Users, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface LabContainerProps {
+  projectId?: string;
   projectTitle: string;
   projectDescription: string;
   onClose?: () => void;
 }
 
 export function LabContainer({
+  projectId,
   projectTitle,
   projectDescription,
   onClose,
@@ -63,6 +65,7 @@ export function LabContainer({
           </TabsList>
           <TabsContent value="pivot" className="mt-4">
             <PivotGame
+              projectId={projectId}
               projectTitle={projectTitle}
               projectDescription={projectDescription}
               onXpEarned={handleXpEarned}
@@ -70,6 +73,7 @@ export function LabContainer({
           </TabsContent>
           <TabsContent value="first10" className="mt-4">
             <FirstTenUsers
+              projectId={projectId}
               projectTitle={projectTitle}
               projectDescription={projectDescription}
               onXpEarned={handleXpEarned}

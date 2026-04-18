@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
+import { useChatStore } from "@/stores/chat-store";
+import { useBuildStore } from "@/stores/build-store";
 
 const navigation = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -27,6 +29,44 @@ const navigation = [
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+
+  async function handleNewProject() {
+    try {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) { router.push("/login"); return; }
+
+      const { data: project, error } = await supabase
+        .from("projects")
+        .insert({
+          user_id: user.id,
+          title: "Untitled Project",
+          description: "",
+          phase: 1,
+          deploy_target: "github_pages",
+          status: "drafting",
+        })
+        .select()
+        .single();
+
+      if (error || !project) {
+        toast.error("Couldn't create project. Try again!");
+        return;
+      }
+
+      await supabase.from("conversations").insert({
+        project_id: project.id,
+        user_id: user.id,
+        messages: [],
+      });
+
+      useChatStore.getState().reset();
+      useBuildStore.getState().reset();
+      router.push(`/projects/${project.id}`);
+    } catch {
+      toast.error("Something went wrong!");
+    }
+  }
 
   async function handleSignOut() {
     const supabase = createClient();
@@ -52,12 +92,10 @@ export function Sidebar() {
 
       {/* New project button */}
       <div className="p-4">
-        <Link href="/dashboard?new=true">
-          <Button variant="glow" className="w-full" size="sm">
-            <Plus className="h-4 w-4" />
-            New Project
-          </Button>
-        </Link>
+        <Button variant="glow" className="w-full" size="sm" onClick={handleNewProject}>
+          <Plus className="h-4 w-4" />
+          New Project
+        </Button>
       </div>
 
       {/* Nav links */}

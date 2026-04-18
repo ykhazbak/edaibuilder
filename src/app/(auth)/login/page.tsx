@@ -27,11 +27,11 @@ export default function LoginPage() {
     try {
       const supabase = createClient();
 
-      // Students log in with username as email (username@edaibuilder.local)
-      const fakeEmail = `${username.toLowerCase()}@edaibuilder.local`;
+      // Students log in with username as email (username@student.edaibuilder.app)
+      const fakeEmail = `${username.toLowerCase()}@student.edaibuilder.app`;
       const { error } = await supabase.auth.signInWithPassword({
         email: fakeEmail,
-        password: classCode,
+        password: classCode || "edaibuilder-default",
       });
 
       if (error) {

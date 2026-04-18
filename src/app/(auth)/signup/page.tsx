@@ -43,7 +43,7 @@ export default function SignupPage() {
       const supabase = createClient();
 
       // Use username as email for students (COPPA-friendly, no real email needed)
-      const fakeEmail = `${username.toLowerCase()}@edaibuilder.local`;
+      const fakeEmail = `${username.toLowerCase()}@student.edaibuilder.app`;
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: fakeEmail,
         password: classCode || "edaibuilder-default",
@@ -57,26 +57,27 @@ export default function SignupPage() {
       });
 
       if (authError) {
+        console.error("Auth signup error:", authError);
         if (authError.message.includes("already registered")) {
           toast.error("That username is taken! Try a different one.");
         } else {
-          toast.error("Oops! Something went wrong. Try again.");
+          toast.error(`Signup error: ${authError.message}`);
         }
         return;
       }
 
       if (authData.user) {
-        // Create user profile
+        // Create user profile (upsert to handle retries)
         const { error: profileError } = await supabase
           .from("users")
-          .insert({
+          .upsert({
             id: authData.user.id,
             username: username.toLowerCase(),
             display_name: displayName || username,
             grade_level: gradeLevel ? parseInt(gradeLevel) : null,
             role: "student",
             class_code: classCode || null,
-          });
+          }, { onConflict: "id" });
 
         if (profileError) {
           console.error("Profile creation error:", profileError);

@@ -1,18 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Loader2, CheckCircle2 } from "lucide-react";
+import { Loader2, CheckCircle2, ArrowRight, Trophy } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import type { PivotGameScenario } from "@/types/founders-lab";
 
+const TOTAL_ROUNDS = 3;
+const XP_PER_ROUND = 25;
+
+interface RoundResult {
+  scenario: string;
+  choice: string;
+  feedback: string;
+}
+
 interface PivotGameProps {
+  projectId?: string;
   projectTitle: string;
   projectDescription: string;
   onXpEarned: (amount: number) => void;
 }
 
 export function PivotGame({
+  projectId,
   projectTitle,
   projectDescription,
   onXpEarned,
@@ -22,10 +34,26 @@ export function PivotGame({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingFeedback, setLoadingFeedback] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const [round, setRound] = useState(1);
+  const [totalXp, setTotalXp] = useState(0);
+  const [results, setResults] = useState<RoundResult[]>([]);
+  const [gameComplete, setGameComplete] = useState(false);
+
+  // Auto-start when the component mounts
+  useEffect(() => {
+    loadScenario();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function loadScenario() {
     setLoading(true);
+    setScenario(null);
+    setSelectedChoice(null);
+    setFeedback(null);
+
+    // Build context of previous scenarios so the AI doesn't repeat
+    const previousScenarios = results.map((r) => r.scenario).join("; ");
+
     try {
       const res = await fetch("/api/founders-lab", {
         method: "POST",
@@ -34,6 +62,8 @@ export function PivotGame({
           activity: "pivot_game_scenario",
           projectTitle,
           projectDescription,
+          previousScenarios,
+          round,
         }),
       });
       const data = await res.json();
@@ -41,7 +71,6 @@ export function PivotGame({
         setScenario(data.scenario);
       }
     } catch {
-      // Fallback scenario
       setScenario({
         scenario: `A bigger company just launched a similar ${projectTitle} app. What do you do?`,
         options: [
@@ -59,6 +88,7 @@ export function PivotGame({
     setSelectedChoice(choice);
     setLoadingFeedback(true);
 
+    let feedbackText = "Great choice! In the real startup world, there's rarely a single right answer — what matters is thinking through the tradeoffs, which you just did!";
     try {
       const res = await fetch("/api/founders-lab", {
         method: "POST",
@@ -72,54 +102,146 @@ export function PivotGame({
         }),
       });
       const data = await res.json();
-      setFeedback(data.feedback || "Great strategic thinking! Every choice teaches you something about building products.");
+      feedbackText = data.feedback || feedbackText;
     } catch {
-      setFeedback("Great choice! In the real startup world, there's rarely a single right answer — what matters is thinking through the tradeoffs, which you just did!");
+      // Use default feedbackText
     } finally {
+      setFeedback(feedbackText);
       setLoadingFeedback(false);
-      setCompleted(true);
-      onXpEarned(50);
+
+      const roundXp = XP_PER_ROUND;
+      setTotalXp((prev) => prev + roundXp);
+      onXpEarned(roundXp);
+
+      setResults((prev) => [
+        ...prev,
+        { scenario: scenario?.scenario || "", choice, feedback: feedbackText },
+      ]);
+
+      // Persist to founder_journal
+      try {
+        const supabase = createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user && projectId) {
+          await supabase.from("founder_journal").insert({
+            user_id: user.id,
+            project_id: projectId,
+            activity_type: "pivot_game",
+            question: scenario?.scenario || "",
+            answer: `Round ${round}: Chose option ${choice}`,
+            ai_feedback: feedbackText,
+            xp_awarded: roundXp,
+          });
+        }
+      } catch {
+        // Non-blocking
+      }
     }
   }
 
-  if (completed && feedback) {
+  function handleNextRound() {
+    if (round >= TOTAL_ROUNDS) {
+      setGameComplete(true);
+      return;
+    }
+    setRound((r) => r + 1);
+    loadScenario();
+  }
+
+  // Game complete - show summary
+  if (gameComplete) {
     return (
       <div className="space-y-4 animate-slide-up">
-        <div className="flex items-center gap-2 text-green-500">
-          <CheckCircle2 className="h-5 w-5" />
-          <span className="font-semibold text-sm">+50 XP earned!</span>
+        <div className="flex items-center justify-center gap-2 text-amber-500">
+          <Trophy className="h-6 w-6" />
+          <span className="font-bold text-lg">Pivot Game Complete!</span>
+        </div>
+        <Card>
+          <CardContent className="p-4 text-center">
+            <p className="text-2xl font-bold text-primary mb-1">+{totalXp} XP</p>
+            <p className="text-sm text-muted-foreground">
+              You tackled {TOTAL_ROUNDS} real startup scenarios like a pro founder!
+            </p>
+          </CardContent>
+        </Card>
+        <div className="space-y-3">
+          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Your decisions:</p>
+          {results.map((r, i) => (
+            <Card key={i} className="border-border/50">
+              <CardContent className="p-3">
+                <p className="text-xs font-medium text-muted-foreground mb-1">Round {i + 1} — Option {r.choice}</p>
+                <p className="text-xs text-muted-foreground/80 line-clamp-2">{r.scenario}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Show feedback for current round with "Next" button
+  if (feedback) {
+    return (
+      <div className="space-y-4 animate-slide-up">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-green-500">
+            <CheckCircle2 className="h-5 w-5" />
+            <span className="font-semibold text-sm">+{XP_PER_ROUND} XP earned!</span>
+          </div>
+          <span className="text-xs text-muted-foreground">Round {round}/{TOTAL_ROUNDS}</span>
         </div>
         <Card>
           <CardContent className="p-4">
             <p className="text-sm leading-relaxed">{feedback}</p>
           </CardContent>
         </Card>
-      </div>
-    );
-  }
-
-  if (!scenario) {
-    return (
-      <div className="text-center py-6">
-        <p className="text-sm text-muted-foreground mb-4">
-          Test your strategic thinking with a real-world scenario about your project.
-        </p>
-        <Button onClick={loadScenario} disabled={loading} variant="outline">
-          {loading ? (
+        <Button onClick={handleNextRound} className="w-full gap-2">
+          {round >= TOTAL_ROUNDS ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading...
+              <Trophy className="h-4 w-4" />
+              See Results
             </>
           ) : (
-            "Start the Pivot Game"
+            <>
+              Next Scenario
+              <ArrowRight className="h-4 w-4" />
+            </>
           )}
         </Button>
       </div>
     );
   }
 
+  // Loading state
+  if (!scenario) {
+    return (
+      <div className="flex flex-col items-center justify-center py-6 gap-2">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        <p className="text-sm text-muted-foreground">
+          {round === 1 ? "Generating a scenario for your project..." : `Loading round ${round}...`}
+        </p>
+      </div>
+    );
+  }
+
+  // Scenario display
   return (
     <div className="space-y-4 animate-slide-up">
+      {/* Round indicator */}
+      <div className="flex items-center justify-between">
+        <div className="flex gap-1">
+          {Array.from({ length: TOTAL_ROUNDS }).map((_, i) => (
+            <div
+              key={i}
+              className={`h-1.5 w-8 rounded-full transition-colors ${
+                i < round ? "bg-primary" : "bg-muted"
+              }`}
+            />
+          ))}
+        </div>
+        <span className="text-xs text-muted-foreground">Round {round}/{TOTAL_ROUNDS}</span>
+      </div>
+
       <Card>
         <CardContent className="p-4">
           <p className="text-sm font-medium mb-1">The Scenario:</p>

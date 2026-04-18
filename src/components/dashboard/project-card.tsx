@@ -1,14 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Clock } from "lucide-react";
+import { ExternalLink, Clock, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatRelativeTime } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
 import type { Project } from "@/types/database";
 
 interface ProjectCardProps {
   project: Project;
+  onDeleted?: (id: string) => void;
 }
 
 const statusColors: Record<string, "default" | "success" | "warning" | "secondary"> = {
@@ -18,7 +21,52 @@ const statusColors: Record<string, "default" | "success" | "warning" | "secondar
   error: "destructive" as "default",
 };
 
-export function ProjectCard({ project }: ProjectCardProps) {
+export function ProjectCard({ project, onDeleted }: ProjectCardProps) {
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  async function handleDelete() {
+    setDeleting(true);
+    const supabase = createClient();
+    // Delete related data first, then the project
+    await supabase.from("conversations").delete().eq("project_id", project.id);
+    await supabase.from("founder_journal").delete().eq("project_id", project.id);
+    const { error } = await supabase.from("projects").delete().eq("id", project.id);
+    if (!error) {
+      onDeleted?.(project.id);
+    }
+    setDeleting(false);
+    setConfirming(false);
+  }
+
+  if (confirming) {
+    return (
+      <Card className="h-full border-destructive/50 overflow-hidden">
+        <div className="h-full flex flex-col items-center justify-center p-6 text-center gap-3">
+          <Trash2 className="h-8 w-8 text-destructive/60" />
+          <p className="text-sm font-medium">Delete &quot;{project.title}&quot;?</p>
+          <p className="text-xs text-muted-foreground">This cannot be undone.</p>
+          <div className="flex gap-2 mt-1">
+            <button
+              onClick={() => setConfirming(false)}
+              className="px-3 py-1.5 text-xs rounded-md border hover:bg-muted transition-colors"
+              disabled={deleting}
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleDelete}
+              className="px-3 py-1.5 text-xs rounded-md bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+              disabled={deleting}
+            >
+              {deleting ? "Deleting..." : "Delete"}
+            </button>
+          </div>
+        </div>
+      </Card>
+    );
+  }
+
   return (
     <Link href={`/projects/${project.id}`}>
       <Card className="group h-full hover:shadow-lg transition-all duration-300 hover:-translate-y-1 border-border/50 cursor-pointer overflow-hidden">
@@ -38,6 +86,13 @@ export function ProjectCard({ project }: ProjectCardProps) {
               {project.title.charAt(0).toUpperCase()}
             </div>
           )}
+          {/* Delete button */}
+          <button
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); setConfirming(true); }}
+            className="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity flex h-7 w-7 items-center justify-center rounded-full bg-background/80 backdrop-blur-sm shadow-sm hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
           {project.published_url && (
             <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
               <a

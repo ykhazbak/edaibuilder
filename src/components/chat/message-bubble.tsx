@@ -25,14 +25,13 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   return (
     <div
       className={cn(
-        "flex gap-3 animate-slide-up",
+        "flex gap-3.5 animate-slide-up",
         isUser ? "flex-row-reverse" : "flex-row"
       )}
     >
-      <Avatar className="h-8 w-8 shrink-0">
+      <Avatar className="h-9 w-9 shrink-0">
         <AvatarFallback
           className={cn(
-            "text-xs",
             isUser
               ? "bg-gradient-to-br from-primary/80 to-primary text-white"
               : "bg-gradient-to-br from-[#14B8A6] to-[#0D9488] text-white"
@@ -44,7 +43,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
       <div
         className={cn(
-          "max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
+          "max-w-[85%] rounded-2xl px-5 py-3.5 text-[15px] leading-relaxed",
           isUser
             ? "bg-primary text-primary-foreground rounded-tr-sm"
             : "bg-card border rounded-tl-sm"
