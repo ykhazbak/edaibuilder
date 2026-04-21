@@ -1,16 +1,17 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { LivePreview } from "@/components/builder/live-preview";
 import { DeployButton } from "@/components/builder/deploy-button";
 import { PipelineView } from "@/components/visualizer/pipeline-view";
-import { LabContainer } from "@/components/founders-lab/lab-container";
+import { CodeLab } from "@/components/learn/code-lab";
 import { useBuildStore } from "@/stores/build-store";
 import { useChatStore } from "@/stores/chat-store";
 import { createClient } from "@/lib/supabase/client";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { MessageSquare, Monitor, Gamepad2 } from "lucide-react";
+import { MessageSquare, Monitor, GraduationCap } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 interface BuildWorkspaceProps {
   projectId: string;
@@ -18,9 +19,41 @@ interface BuildWorkspaceProps {
 }
 
 export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps) {
-  const { isBuilding, setBuilding, setCurrentStep, appendCode, setGeneratedCode, setDeployStatus } =
+  const { isBuilding, setBuilding, setCurrentStep, appendCode, setGeneratedCode, setDeployStatus, generatedCode } =
     useBuildStore();
-  const [showFoundersLab, setShowFoundersLab] = useState(false);
+  const [showCodeLab, setShowCodeLab] = useState(false);
+  const [completedLessonIds, setCompletedLessonIds] = useState<Set<string>>(new Set());
+
+  // Load previously completed lessons
+  useEffect(() => {
+    async function loadCompleted() {
+      try {
+        const supabase = createClient();
+        const { data } = await supabase
+          .from("founder_journal")
+          .select("activity_type, question")
+          .eq("project_id", projectId)
+          .like("activity_type", "lesson_%");
+        if (data) {
+          // We track completion by lesson title (stored in `question`).
+          // Build a set of lesson IDs from titles by matching against modules.
+          const ids = new Set<string>();
+          const { MODULES } = await import("@/lib/learn/modules");
+          for (const entry of data) {
+            for (const module of MODULES) {
+              for (const lesson of module.lessons) {
+                if (lesson.title === entry.question) ids.add(lesson.id);
+              }
+            }
+          }
+          setCompletedLessonIds(ids);
+        }
+      } catch {
+        // Non-blocking
+      }
+    }
+    loadCompleted();
+  }, [projectId]);
 
   const handleReadyToBuild = useCallback(async () => {
     // Read directly from store to get the latest value
@@ -30,7 +63,6 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
 
     setBuilding(true);
     setCurrentStep("planning");
-    setShowFoundersLab(true);
     setGeneratedCode("");
     setDeployStatus("idle");
 
@@ -115,7 +147,6 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
 
     setBuilding(true);
     setCurrentStep("coding");
-    setShowFoundersLab(true);
     // Don't clear the code — we keep the existing preview visible
     setGeneratedCode("");
     setDeployStatus("idle");
@@ -187,27 +218,30 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
 
       {/* Desktop: split pane */}
       <div className="hidden md:flex flex-1 overflow-hidden">
-        <div className="w-[35%] min-w-[320px] border-r flex flex-col">
+        <div className="w-[40%] min-w-[320px] border-r flex flex-col">
           <ChatPanel projectId={projectId} onReadyToBuild={handleReadyToBuild} onEditRequest={handleEditRequest} />
         </div>
         <div className="flex-1 flex flex-col relative">
           <LivePreview />
+          {/* Learn button (top-right) */}
+          {generatedCode && (
+            <div className="absolute top-3 right-4 z-10">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowCodeLab(true)}
+                className="gap-2 backdrop-blur-sm bg-card/80 border-primary/30 hover:bg-primary/10"
+              >
+                <GraduationCap className="h-4 w-4 text-primary" />
+                <span>Code Lab</span>
+              </Button>
+            </div>
+          )}
           {/* Deploy button */}
           <div className="absolute bottom-4 right-4 z-10">
             <DeployButton projectTitle={projectTitle} />
           </div>
         </div>
-        {/* Founder's Lab side panel */}
-        {showFoundersLab && (
-          <div className="w-[30%] min-w-[280px] border-l flex flex-col overflow-y-auto">
-            <LabContainer
-              projectId={projectId}
-              projectTitle={projectTitle}
-              projectDescription={useChatStore.getState().projectSpec?.description || ""}
-              onClose={() => setShowFoundersLab(false)}
-            />
-          </div>
-        )}
       </div>
 
       {/* Mobile: tabs */}
@@ -222,9 +256,9 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
               <Monitor className="h-3.5 w-3.5" />
               Preview
             </TabsTrigger>
-            <TabsTrigger value="lab" className="flex-1 gap-1.5">
-              <Gamepad2 className="h-3.5 w-3.5" />
-              Lab
+            <TabsTrigger value="learn" className="flex-1 gap-1.5">
+              <GraduationCap className="h-3.5 w-3.5" />
+              Learn
             </TabsTrigger>
           </TabsList>
           <TabsContent value="chat" className="flex-1 overflow-hidden">
@@ -236,11 +270,27 @@ export function BuildWorkspace({ projectId, projectTitle }: BuildWorkspaceProps)
               <DeployButton projectTitle={projectTitle} />
             </div>
           </TabsContent>
-          <TabsContent value="lab" className="flex-1 overflow-hidden">
-            <LabContainer projectId={projectId} projectTitle={projectTitle} projectDescription="" />
+          <TabsContent value="learn" className="flex-1 overflow-hidden flex items-center justify-center p-6">
+            <Button variant="glow" size="lg" onClick={() => setShowCodeLab(true)} className="gap-2">
+              <GraduationCap className="h-5 w-5" />
+              Open Code Lab
+            </Button>
           </TabsContent>
         </Tabs>
       </div>
+
+      {/* Code Lab full-screen overlay */}
+      {showCodeLab && (
+        <CodeLab
+          projectId={projectId}
+          generatedCode={generatedCode}
+          completedLessonIds={completedLessonIds}
+          onClose={() => setShowCodeLab(false)}
+          onLessonCompleted={(lessonId) =>
+            setCompletedLessonIds((prev) => new Set(prev).add(lessonId))
+          }
+        />
+      )}
 
     </div>
   );
